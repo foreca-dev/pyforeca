@@ -9,6 +9,7 @@ from pyforeca import (
     ForecaApiClient,
     ForecaAuthError,
     ForecaError,
+    ForecaProductUnavailableError,
     ForecaRateLimitError,
     Symbol,
     format_location,
@@ -169,6 +170,13 @@ async def _error_handler(request: web.Request) -> web.Response:
     return web.Response(status=int(request.match_info["status"]))
 
 
+async def _product_unavailable_handler(request: web.Request) -> web.Response:
+    return web.json_response(
+        {"error": "product_unavailable", "message": "Product unavailable on your plan."},
+        status=403,
+    )
+
+
 @pytest.fixture
 async def server() -> AsyncIterator[TestServer]:
     app = web.Application()
@@ -193,6 +201,9 @@ async def server() -> AsyncIterator[TestServer]:
     app.router.add_get("/usage/month/{month}", _json_handler(USAGE_PAYLOAD))
     app.router.add_get("/nodaily/usage/month/{month}", _json_handler({"hits": 7}))
     app.router.add_get("/error/api/v1/current/{status},0", _error_handler)
+    app.router.add_get(
+        "/noplan/api/v1/air-quality/forecast/hourly/{loc}", _product_unavailable_handler
+    )
     test_server = TestServer(app)
     await test_server.start_server()
     seen_requests.clear()
@@ -271,6 +282,13 @@ async def test_error_statuses(
     async with _client(server, "/error") as client:
         with pytest.raises(exception):
             await client.current(f"{status},0")
+
+
+async def test_product_not_on_plan(server: TestServer) -> None:
+    async with _client(server, "/noplan") as client:
+        with pytest.raises(ForecaProductUnavailableError) as err:
+            await client.air_quality_hourly("24.94,60.17")
+    assert not isinstance(err.value, ForecaAuthError)
 
 
 def test_format_location_longitude_first() -> None:

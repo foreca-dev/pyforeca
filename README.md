@@ -59,7 +59,8 @@ application; the client then leaves closing it to you.
 `Symbol.parse("d421")` decodes weather symbol codes; see the
 [symbol reference](https://developer.foreca.com/resources).
 
-Errors: `ForecaAuthError` (key rejected), `ForecaRateLimitError` (HTTP 429),
+Errors: `ForecaAuthError` (key rejected), `ForecaProductUnavailableError` (the
+key is valid but its plan lacks the product), `ForecaRateLimitError` (HTTP 429),
 `ForecaConnectionError` (network/timeout), all subclasses of `ForecaError`.
 
 ## Attribution

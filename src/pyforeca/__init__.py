@@ -3,6 +3,7 @@ from .exceptions import (
     ForecaAuthError,
     ForecaConnectionError,
     ForecaError,
+    ForecaProductUnavailableError,
     ForecaRateLimitError,
 )
 from .models import (
@@ -28,6 +29,7 @@ __all__ = [
     "ForecaAuthError",
     "ForecaConnectionError",
     "ForecaError",
+    "ForecaProductUnavailableError",
     "ForecaRateLimitError",
     "HourlyForecast",
     "Location",

@@ -10,6 +10,7 @@ from .exceptions import (
     ForecaAuthError,
     ForecaConnectionError,
     ForecaError,
+    ForecaProductUnavailableError,
     ForecaRateLimitError,
 )
 from .models import (
@@ -60,6 +61,15 @@ def _validate_month(month: str) -> str:
     return month
 
 
+async def _error_code(resp: aiohttp.ClientResponse) -> str | None:
+    """Return the "error" field of a JSON error body, if there is one."""
+    try:
+        body = await resp.json(content_type=None)
+    except ValueError:
+        return None
+    return body.get("error") if isinstance(body, dict) else None
+
+
 class ForecaApiClient:
     def __init__(
         self,
@@ -93,6 +103,11 @@ class ForecaApiClient:
                 headers={"Authorization": f"Bearer {self._api_key}"},
                 timeout=REQUEST_TIMEOUT,
             ) as resp:
+                if (
+                    resp.status == 403
+                    and await _error_code(resp) == "product_unavailable"
+                ):
+                    raise ForecaProductUnavailableError(f"Not on the plan: {path}")
                 if resp.status in (401, 403):
                     raise ForecaAuthError(f"API key rejected (HTTP {resp.status})")
                 if resp.status == 429:

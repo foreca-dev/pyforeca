@@ -12,3 +12,7 @@ class ForecaAuthError(ForecaError):
 
 class ForecaRateLimitError(ForecaError):
     """Request or daily rate limit exceeded."""
+
+
+class ForecaProductUnavailableError(ForecaError):
+    """The API key is valid, but its plan does not include this product."""
