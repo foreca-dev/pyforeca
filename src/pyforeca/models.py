@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Iterable
 from dataclasses import dataclass, field, fields
 from datetime import datetime
 from typing import Any, Self
@@ -66,6 +67,20 @@ class CurrentWeather(_ApiModel):
 class MinutelyForecast(_ApiModel):
     time: str | None = None
     precip_rate: float | None = None
+
+
+class MinutelyForecastList(list[MinutelyForecast]):
+    """The steps of the minutely forecast, with the API's time resolution.
+
+    `resolution` is the time resolution of the rates in minutes: 1 where the
+    forecast is a radar nowcast (Europe and the continental USA), 60 elsewhere.
+    """
+
+    def __init__(
+        self, steps: Iterable[MinutelyForecast] = (), resolution: int | None = None
+    ) -> None:
+        super().__init__(steps)
+        self.resolution = resolution
 
 
 @dataclass(slots=True)

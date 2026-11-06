@@ -23,6 +23,7 @@ from .models import (
     HourlyForecast,
     Location,
     MinutelyForecast,
+    MinutelyForecastList,
     Observation,
     UsageMonth,
 )
@@ -69,13 +70,30 @@ def _query(**params: Any) -> dict[str, Any]:
     return {key: value for key, value in params.items() if value is not None}
 
 
-async def _error_code(resp: aiohttp.ClientResponse) -> str | None:
-    """Return the "error" field of a JSON error body, if there is one."""
+async def _error_body(resp: aiohttp.ClientResponse) -> dict[str, Any]:
+    """Return a JSON error body, or an empty dict if there is none."""
     try:
         body = await resp.json(content_type=None)
     except ValueError:
-        return None
-    return body.get("error") if isinstance(body, dict) else None
+        return {}
+    return body if isinstance(body, dict) else {}
+
+
+async def _error_code(resp: aiohttp.ClientResponse) -> str | None:
+    """Return the "error" field of a JSON error body, if there is one."""
+    return (await _error_body(resp)).get("error")
+
+
+async def _product_unavailable(resp: aiohttp.ClientResponse) -> bool:
+    """Tell a plan that lacks the product from a key the API rejects.
+
+    Legacy API keys get a body with only the message.
+    """
+    body = await _error_body(resp)
+    return (
+        body.get("error") == "product_unavailable"
+        or body.get("message") == "Product unavailable"
+    )
 
 
 def _retry_after(resp: aiohttp.ClientResponse) -> float | None:
@@ -139,10 +157,7 @@ class ForecaApiClient:
                 headers={"Authorization": f"Bearer {self._api_key}"},
                 timeout=REQUEST_TIMEOUT,
             ) as resp:
-                if (
-                    resp.status == 403
-                    and await _error_code(resp) == "product_unavailable"
-                ):
+                if resp.status == 403 and await _product_unavailable(resp):
                     raise ForecaProductUnavailableError(f"Not on the plan: {path}")
                 if resp.status in (401, 403):
                     raise ForecaAuthError(f"API key rejected (HTTP {resp.status})")
@@ -201,12 +216,15 @@ class ForecaApiClient:
         observations = data.get("observations") or []
         return Observation.from_api(observations[0]) if observations else None
 
-    async def forecast_minutely(self, location: str) -> list[MinutelyForecast]:
+    async def forecast_minutely(self, location: str) -> MinutelyForecastList:
         """Return one-minute precipitation rates for the next hour."""
         data = await self._get(
             f"/api/v1/forecast/minutely/{_validate_location(location)}"
         )
-        return [MinutelyForecast.from_api(item) for item in data["forecast"]]
+        return MinutelyForecastList(
+            (MinutelyForecast.from_api(item) for item in data["forecast"]),
+            resolution=data.get("resolution"),
+        )
 
     async def forecast_15minutely(
         self,
@@ -238,6 +256,25 @@ class ForecaApiClient:
     ) -> list[HourlyForecast]:
         data = await self._get(
             f"/api/v1/forecast/hourly/{_validate_location(location)}",
+            params=_query(periods=periods, dataset=dataset, rounding=rounding),
+        )
+        return [HourlyForecast.from_api(item) for item in data["forecast"]]
+
+    async def forecast_3hourly(
+        self,
+        location: str,
+        periods: int = 21,
+        dataset: str = "standard",
+        *,
+        rounding: int | None = None,
+    ) -> list[HourlyForecast]:
+        """Return the forecast in 3-hour steps (up to 113, 14 days).
+
+        The steps have the hourly forecast's fields; precipitation and snow
+        accumulate over the three hours ending at each step.
+        """
+        data = await self._get(
+            f"/api/v1/forecast/3hourly/{_validate_location(location)}",
             params=_query(periods=periods, dataset=dataset, rounding=rounding),
         )
         return [HourlyForecast.from_api(item) for item in data["forecast"]]

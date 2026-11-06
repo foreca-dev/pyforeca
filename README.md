@@ -52,6 +52,7 @@ application; the client then leaves closing it to you.
 | `forecast_minutely(location)` | `/api/v1/forecast/minutely/{location}` |
 | `forecast_15minutely(location, periods, dataset)` | `/api/v1/forecast/15minutely/{location}` |
 | `forecast_hourly(location, periods, dataset)` | `/api/v1/forecast/hourly/{location}` |
+| `forecast_3hourly(location, periods, dataset)` | `/api/v1/forecast/3hourly/{location}` |
 | `forecast_daily(location, periods, dataset, ensemble=False)` | `/api/v1/forecast/daily/{location}` |
 | `air_quality_hourly(location, periods)` | `/api/v1/air-quality/forecast/hourly/{location}` |
 | `air_quality_daily(location, periods)` | `/api/v1/air-quality/forecast/daily/{location}` |
@@ -64,6 +65,8 @@ precipitation accumulations; with `precipitation="hourly"`, the past day's
 one-hour accumulations, each with its precipitation type. With `dataset="full"` and `ensemble=True`,
 `forecast_daily` also returns the ensemble percentiles of each day's maximum and minimum temperature and
 precipitation accumulation.
+`forecast_minutely` returns a list whose `resolution` is 1 (minutes) where the
+forecast is a radar nowcast and 60 elsewhere.
 `Symbol.parse("d421")` decodes weather symbol codes; see the
 [symbol reference](https://developer.foreca.com/resources).
 

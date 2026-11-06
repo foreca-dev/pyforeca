@@ -125,16 +125,6 @@ AIR_QUALITY_DAILY_PAYLOAD = {
     ]
 }
 
-MINUTELY_PAYLOAD = {
-    "resolution": "1 min",
-    "forecast": [
-        {"time": "2026-09-01T17:00+03:00", "precipRate": 0.0},
-        {"time": "2026-09-01T17:01+03:00", "precipRate": 0.0},
-        {"time": "2026-09-01T17:02+03:00", "precipRate": 0.6},
-        {"time": "2026-09-01T17:03+03:00", "precipRate": 1.2},
-    ],
-}
-
 OBSERVATION_PAYLOAD = {
     "observations": [
         {
@@ -213,6 +203,10 @@ async def _product_unavailable_handler(request: web.Request) -> web.Response:
     )
 
 
+async def _legacy_product_unavailable_handler(request: web.Request) -> web.Response:
+    return web.json_response({"message": "Product unavailable"}, status=403)
+
+
 @pytest.fixture
 async def server() -> AsyncIterator[TestServer]:
     app = web.Application()
@@ -227,7 +221,18 @@ async def server() -> AsyncIterator[TestServer]:
         "/api/v1/air-quality/forecast/daily/{loc}",
         _json_handler(AIR_QUALITY_DAILY_PAYLOAD),
     )
-    app.router.add_get("/api/v1/forecast/minutely/{loc}", _json_handler(MINUTELY_PAYLOAD))
+    app.router.add_get(
+        "/api/v1/forecast/minutely/{loc}",
+        _json_handler(_fixture("forecast_minutely.json")),
+    )
+    app.router.add_get(
+        "/noradar/api/v1/forecast/minutely/{loc}",
+        _json_handler(_fixture("forecast_minutely_without_radar.json")),
+    )
+    app.router.add_get(
+        "/api/v1/forecast/3hourly/{loc}",
+        _json_handler(_fixture("forecast_3hourly_full.json")),
+    )
     app.router.add_get(
         "/api/v1/forecast/15minutely/{loc}",
         _json_handler(_fixture("forecast_15minutely_full.json")),
@@ -283,6 +288,10 @@ async def server() -> AsyncIterator[TestServer]:
     )
     app.router.add_get(
         "/noplan/api/v1/air-quality/forecast/hourly/{loc}", _product_unavailable_handler
+    )
+    app.router.add_get(
+        "/legacy-noplan/api/v1/air-quality/forecast/hourly/{loc}",
+        _legacy_product_unavailable_handler,
     )
     test_server = TestServer(app)
     await test_server.start_server()
@@ -414,8 +423,10 @@ async def test_rate_limit_raises(
     assert seen_waits == waits
 
 
-async def test_product_not_on_plan(server: TestServer) -> None:
-    async with _client(server, "/noplan") as client:
+@pytest.mark.parametrize("prefix", ["/noplan", "/legacy-noplan"])
+async def test_product_not_on_plan(server: TestServer, prefix: str) -> None:
+    """Test both the current and the legacy 403 body for a product off the plan."""
+    async with _client(server, prefix) as client:
         with pytest.raises(ForecaProductUnavailableError) as err:
             await client.air_quality_hourly("24.94,60.17")
     assert not isinstance(err.value, ForecaAuthError)
@@ -469,6 +480,7 @@ async def test_location_injection_rejected(server: TestServer, location: str) ->
             client.observation_latest,
             client.forecast_minutely,
             client.forecast_15minutely,
+            client.forecast_3hourly,
         ):
             with pytest.raises(ValueError):
                 await call(location)
@@ -527,13 +539,49 @@ def test_format_location_rejects_out_of_range(lon: float, lat: float) -> None:
 
 
 async def test_forecast_minutely(server: TestServer) -> None:
-    """Test the one-minute precipitation nowcast."""
+    """Test the one-minute precipitation nowcast and its radar resolution."""
     async with _client(server) as client:
-        steps = await client.forecast_minutely("24.94,60.17")
-    assert len(steps) == 4
-    assert steps[0].precip_rate == 0.0
-    assert steps[2].precip_rate == 0.6
-    assert steps[2].time == "2026-09-01T17:02+03:00"
+        steps = await client.forecast_minutely("-122.33,47.61")
+    assert len(steps) == 60
+    assert steps.resolution == 1
+    assert steps[2].precip_rate == 0.3
+    assert steps[2].time == "2026-11-06T06:58-08:00"
+    assert steps[-1].precip_rate == 1.46
+
+
+async def test_forecast_minutely_without_radar(server: TestServer) -> None:
+    """Test the minutely forecast reports hourly resolution outside radar cover."""
+    async with _client(server, "/noradar") as client:
+        steps = await client.forecast_minutely("139.69,35.69")
+    assert len(steps) == 60
+    assert steps.resolution == 60
+
+
+async def test_forecast_3hourly(server: TestServer) -> None:
+    """Test the forecast in 3-hour steps with the full dataset."""
+    async with _client(server) as client:
+        steps = await client.forecast_3hourly(
+            "24.94,60.17", periods=8, dataset="full", rounding=0
+        )
+    assert len(steps) == 8
+    second = steps[1]
+    assert second.time == "2026-11-06T17:00+02:00"
+    assert second.symbol == "n100"
+    assert second.precip_accum == 0
+    assert second.snow_accum == 0
+    assert second.solar_radiation == 0
+    assert second.cloudiness == 19
+    assert second.precip_type == "rain"
+    assert seen_requests[0].query["periods"] == "8"
+    assert seen_requests[0].query["dataset"] == "full"
+    assert seen_requests[0].query["rounding"] == "0"
+
+    seen_requests.clear()
+    async with _client(server) as client:
+        await client.forecast_3hourly("24.94,60.17")
+    assert seen_requests[0].query["periods"] == "21"
+    assert seen_requests[0].query["dataset"] == "standard"
+    assert "rounding" not in seen_requests[0].query
 
 
 async def test_observation_latest(server: TestServer) -> None:
