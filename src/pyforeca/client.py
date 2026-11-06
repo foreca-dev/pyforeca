@@ -18,6 +18,7 @@ from .models import (
     AirQualityForecast,
     CurrentWeather,
     DailyForecast,
+    FifteenMinuteForecast,
     HourlyForecast,
     Location,
     MinutelyForecast,
@@ -59,6 +60,11 @@ def _validate_month(month: str) -> str:
     if not _MONTH_RE.match(month):
         raise ValueError(f"Invalid month {month!r}: expected 'YYYY-MM'")
     return month
+
+
+def _query(**params: Any) -> dict[str, Any]:
+    """Drop the parameters left unset, so the API applies its own defaults."""
+    return {key: value for key, value in params.items() if value is not None}
 
 
 async def _error_code(resp: aiohttp.ClientResponse) -> str | None:
@@ -125,15 +131,30 @@ class ForecaApiClient:
         data = await self._get(f"/api/v1/location/{location}")
         return Location.from_api(data)
 
-    async def current(self, location: str) -> CurrentWeather:
+    async def current(
+        self, location: str, *, rounding: int | None = None
+    ) -> CurrentWeather:
         location = _validate_location(location)
-        data = await self._get(f"/api/v1/current/{location}")
+        data = await self._get(
+            f"/api/v1/current/{location}", params=_query(rounding=rounding)
+        )
         return CurrentWeather.from_api(data["current"])
 
-    async def observation_latest(self, location: str) -> Observation | None:
-        """Return the latest observation from a nearby station, if any."""
+    async def observation_latest(
+        self,
+        location: str,
+        *,
+        precipitation: bool = False,
+        rounding: int | None = None,
+    ) -> Observation | None:
+        """Return the latest observation from a nearby station, if any.
+
+        With precipitation=True, the observation also carries the station's
+        latest precipitation accumulations (1h, 3h, 6h, 12h, 24h, as available).
+        """
         data = await self._get(
-            f"/api/v1/observation/latest/{_validate_location(location)}"
+            f"/api/v1/observation/latest/{_validate_location(location)}",
+            params=_query(prec=1 if precipitation else None, rounding=rounding),
         )
         # The API orders stations by distance, so the first is the closest.
         observations = data.get("observations") or []
@@ -146,17 +167,37 @@ class ForecaApiClient:
         )
         return [MinutelyForecast.from_api(item) for item in data["forecast"]]
 
+    async def forecast_15minutely(
+        self,
+        location: str,
+        periods: int = 8,
+        dataset: str = "standard",
+        *,
+        rounding: int | None = None,
+    ) -> list[FifteenMinuteForecast]:
+        """Return the forecast in 15-minute steps (up to 12, three hours)."""
+        data = await self._get(
+            f"/api/v1/forecast/15minutely/{_validate_location(location)}",
+            params=_query(periods=periods, dataset=dataset, rounding=rounding),
+        )
+        return [FifteenMinuteForecast.from_api(item) for item in data["forecast"]]
+
     async def usage_month(self, month: str) -> UsageMonth:
         """Return this account's request counts for a month ("YYYY-MM")."""
         data = await self._get(f"/usage/month/{_validate_month(month)}")
         return UsageMonth.from_api(data)
 
     async def forecast_hourly(
-        self, location: str, periods: int = 24, dataset: str = "standard"
+        self,
+        location: str,
+        periods: int = 24,
+        dataset: str = "standard",
+        *,
+        rounding: int | None = None,
     ) -> list[HourlyForecast]:
         data = await self._get(
             f"/api/v1/forecast/hourly/{_validate_location(location)}",
-            params={"periods": periods, "dataset": dataset},
+            params=_query(periods=periods, dataset=dataset, rounding=rounding),
         )
         return [HourlyForecast.from_api(item) for item in data["forecast"]]
 
@@ -179,10 +220,15 @@ class ForecaApiClient:
         return [AirQualityDailyForecast.from_api(item) for item in data["forecast"]]
 
     async def forecast_daily(
-        self, location: str, periods: int = 7, dataset: str = "standard"
+        self,
+        location: str,
+        periods: int = 7,
+        dataset: str = "standard",
+        *,
+        rounding: int | None = None,
     ) -> list[DailyForecast]:
         data = await self._get(
             f"/api/v1/forecast/daily/{_validate_location(location)}",
-            params={"periods": periods, "dataset": dataset},
+            params=_query(periods=periods, dataset=dataset, rounding=rounding),
         )
         return [DailyForecast.from_api(item) for item in data["forecast"]]

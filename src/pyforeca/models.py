@@ -11,16 +11,21 @@ def _to_snake(name: str) -> str:
     return _CAMEL_RE.sub("_", name).lower().replace("_string", "_str")
 
 
+def _known_fields(cls: type, data: dict[str, Any]) -> dict[str, Any]:
+    """Map the camelCase keys of a response item onto the dataclass's fields."""
+    known = {f.name for f in fields(cls)}
+    kwargs = {}
+    for key, value in data.items():
+        snake = _to_snake(key)
+        if snake in known:
+            kwargs[snake] = value
+    return kwargs
+
+
 class _ApiModel:
     @classmethod
     def from_api(cls, data: dict[str, Any]) -> Self:
-        known = {f.name for f in fields(cls)}  # type: ignore[arg-type]
-        kwargs = {}
-        for key, value in data.items():
-            snake = _to_snake(key)
-            if snake in known:
-                kwargs[snake] = value
-        return cls(**kwargs)  # type: ignore[call-arg]
+        return cls(**_known_fields(cls, data))
 
 
 @dataclass(slots=True)
@@ -63,6 +68,15 @@ class MinutelyForecast(_ApiModel):
 
 
 @dataclass(slots=True)
+class ObservedPrecipitation(_ApiModel):
+    """Precipitation a station measured over `period` (1h, 3h, 6h, 12h or 24h)."""
+
+    period: str | None = None
+    endtime: str | None = None
+    accum: float | None = None
+
+
+@dataclass(slots=True)
 class Observation(_ApiModel):
     time: str | None = None
     station: str | None = None
@@ -81,6 +95,40 @@ class Observation(_ApiModel):
     wind_dir_str: str | None = None
     wind_gust: float | None = None
     snow_depth: float | None = None
+    precipitation: list[ObservedPrecipitation] = field(default_factory=list)
+
+    @classmethod
+    def from_api(cls, data: dict[str, Any]) -> Self:
+        kwargs = _known_fields(cls, data)
+        kwargs["precipitation"] = [
+            ObservedPrecipitation.from_api(item)
+            for item in data.get("precipitation") or []
+        ]
+        return cls(**kwargs)
+
+
+@dataclass(slots=True)
+class FifteenMinuteForecast(_ApiModel):
+    time: str | None = None
+    symbol: str | None = None
+    symbol_phrase: str | None = None
+    temperature: float | None = None
+    feels_like_temp: float | None = None
+    rel_humidity: float | None = None
+    dew_point: float | None = None
+    wind_speed: float | None = None
+    wind_dir: float | None = None
+    wind_dir_str: str | None = None
+    wind_gust: float | None = None
+    precip_prob: int | None = None
+    precip_rate: float | None = None
+    precip_type: str | None = None
+    snow_rate: float | None = None
+    cloudiness: int | None = None
+    thunder_prob: float | None = None
+    uv_index: float | None = None
+    pressure: float | None = None
+    visibility: float | None = None
 
 
 @dataclass(slots=True)

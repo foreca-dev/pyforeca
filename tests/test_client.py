@@ -1,4 +1,6 @@
+import json
 from collections.abc import AsyncIterator
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -11,9 +13,20 @@ from pyforeca import (
     ForecaError,
     ForecaProductUnavailableError,
     ForecaRateLimitError,
+    Observation,
+    ObservedPrecipitation,
     Symbol,
     format_location,
 )
+
+FIXTURES = Path(__file__).parent / "fixtures"
+
+
+def _fixture(name: str) -> dict[str, Any]:
+    """Load a response recorded from the live API."""
+    data: dict[str, Any] = json.loads((FIXTURES / name).read_text())
+    return data
+
 
 CURRENT_PAYLOAD = {
     "current": {
@@ -193,6 +206,25 @@ async def server() -> AsyncIterator[TestServer]:
     )
     app.router.add_get("/api/v1/forecast/minutely/{loc}", _json_handler(MINUTELY_PAYLOAD))
     app.router.add_get(
+        "/api/v1/forecast/15minutely/{loc}",
+        _json_handler(_fixture("forecast_15minutely_full.json")),
+    )
+    app.router.add_get(
+        "/prec/api/v1/observation/latest/{loc}",
+        _json_handler(_fixture("observation_latest_prec.json")),
+    )
+    app.router.add_get(
+        "/prec-r0/api/v1/observation/latest/{loc}",
+        _json_handler(_fixture("observation_latest_prec_rounding0.json")),
+    )
+    app.router.add_get(
+        "/r0/api/v1/current/{loc}", _json_handler(_fixture("current_rounding0.json"))
+    )
+    app.router.add_get(
+        "/r0/api/v1/forecast/daily/{loc}",
+        _json_handler(_fixture("forecast_daily_full_rounding0.json")),
+    )
+    app.router.add_get(
         "/api/v1/observation/latest/{loc}", _json_handler(OBSERVATION_PAYLOAD)
     )
     app.router.add_get(
@@ -338,6 +370,7 @@ async def test_location_injection_rejected(server: TestServer, location: str) ->
             client.air_quality_daily,
             client.observation_latest,
             client.forecast_minutely,
+            client.forecast_15minutely,
         ):
             with pytest.raises(ValueError):
                 await call(location)
@@ -415,6 +448,9 @@ async def test_observation_latest(server: TestServer) -> None:
     assert obs.temperature == 18.9
     assert obs.wind_dir_str == "SSW"
     assert obs.snow_depth == 0
+    assert obs.precipitation == []
+    assert "prec" not in seen_requests[0].query
+    assert "rounding" not in seen_requests[0].query
 
 
 async def test_observation_latest_none_available(server: TestServer) -> None:
@@ -485,3 +521,89 @@ async def test_integral_percentages_are_typed_as_int(server: TestServer) -> None
         current.cloudiness,
     ):
         assert value is None or isinstance(value, int)
+
+
+async def test_forecast_15minutely(server: TestServer) -> None:
+    """Test the 15-minute forecast with the full dataset."""
+    async with _client(server) as client:
+        steps = await client.forecast_15minutely(
+            "24.94,60.17", periods=12, dataset="full"
+        )
+    assert len(steps) == 12
+    first = steps[0]
+    assert first.time == "2026-11-06T11:00+02:00"
+    assert first.symbol == "d200"
+    assert first.temperature == 3
+    assert first.feels_like_temp == -1
+    assert first.precip_type == "rain"
+    assert first.snow_rate == 0
+    assert first.precip_rate == 0
+    assert first.cloudiness == 66
+    assert first.visibility == 10000
+    assert first.wind_dir_str == "NW"
+    assert seen_requests[0].query["periods"] == "12"
+    assert seen_requests[0].query["dataset"] == "full"
+    assert "rounding" not in seen_requests[0].query
+
+
+async def test_forecast_15minutely_defaults(server: TestServer) -> None:
+    """Test the 15-minute forecast asks for the API's default step count."""
+    async with _client(server) as client:
+        await client.forecast_15minutely("24.94,60.17")
+    assert seen_requests[0].query["periods"] == "8"
+    assert seen_requests[0].query["dataset"] == "standard"
+
+
+async def test_observation_latest_with_precipitation(server: TestServer) -> None:
+    """Test the station's latest precipitation accumulations (prec=1)."""
+    async with _client(server, "/prec") as client:
+        obs = await client.observation_latest("24.94,60.17", precipitation=True)
+    assert seen_requests[0].query["prec"] == "1"
+    assert obs is not None
+    assert obs.station == "Helsinki Kaisaniemi"
+    assert obs.precipitation == [
+        ObservedPrecipitation(period="1h", endtime="2026-11-06T10:00:00+02:00", accum=0)
+    ]
+
+
+async def test_observation_latest_rounding(server: TestServer) -> None:
+    """Test unrounded observation values and several accumulation periods."""
+    async with _client(server, "/prec-r0") as client:
+        obs = await client.observation_latest(
+            "24.94,60.17", precipitation=True, rounding=0
+        )
+    assert seen_requests[0].query["rounding"] == "0"
+    assert obs is not None
+    assert obs.temperature == 2.4
+    assert obs.wind_speed == 3.5
+    assert [item.period for item in obs.precipitation] == ["1h", "24h"]
+
+
+def test_observation_station_without_precipitation_values() -> None:
+    """Test a station that reports no accumulations gets an empty list."""
+    stations = _fixture("observation_latest_prec.json")["observations"]
+    harmaja = Observation.from_api(stations[2])
+    assert harmaja.station == "Helsinki Harmaja"
+    assert harmaja.precipitation == []
+
+
+async def test_rounding_sent_only_when_given(server: TestServer) -> None:
+    """Test rounding=0 reaches the API and its decimals reach the models."""
+    async with _client(server, "/r0") as client:
+        current = await client.current("24.94,60.17", rounding=0)
+        days = await client.forecast_daily(
+            "24.94,60.17", periods=2, dataset="full", rounding=0
+        )
+    assert [request.query["rounding"] for request in seen_requests] == ["0", "0"]
+    assert current.feels_like_temp == -0.91
+    assert current.wind_speed == 4.53
+    assert current.uv_index == 0.2
+    assert days[0].max_temp == 5.14
+    assert days[0].min_feels_like_temp == -4.34
+
+    seen_requests.clear()
+    async with _client(server) as client:
+        await client.current("24.94,60.17")
+        await client.forecast_hourly("24.94,60.17", rounding=0)
+    assert "rounding" not in seen_requests[0].query
+    assert seen_requests[1].query["rounding"] == "0"

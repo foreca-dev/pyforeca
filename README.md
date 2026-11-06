@@ -48,14 +48,19 @@ application; the client then leaves closing it to you.
 |---|---|
 | `location_info(location)` | `/api/v1/location/{location}` |
 | `current(location)` | `/api/v1/current/{location}` |
-| `observation_latest(location)` | `/api/v1/observation/latest/{location}` |
+| `observation_latest(location, precipitation=False)` | `/api/v1/observation/latest/{location}` |
 | `forecast_minutely(location)` | `/api/v1/forecast/minutely/{location}` |
+| `forecast_15minutely(location, periods, dataset)` | `/api/v1/forecast/15minutely/{location}` |
 | `forecast_hourly(location, periods, dataset)` | `/api/v1/forecast/hourly/{location}` |
 | `forecast_daily(location, periods, dataset)` | `/api/v1/forecast/daily/{location}` |
 | `air_quality_hourly(location, periods)` | `/api/v1/air-quality/forecast/hourly/{location}` |
 | `air_quality_daily(location, periods)` | `/api/v1/air-quality/forecast/daily/{location}` |
 
 `location` is `"longitude,latitude"` (longitude first) or a Foreca location id.
+The API rounds most values to whole numbers; pass `rounding=0` to `current`,
+`observation_latest` and the forecast calls for decimals. With
+`precipitation=True`, `observation_latest` also returns the station's latest
+precipitation accumulations.
 `Symbol.parse("d421")` decodes weather symbol codes; see the
 [symbol reference](https://developer.foreca.com/resources).
 
