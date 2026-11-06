@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import math
 import re
-from typing import Any, Self
+from typing import Any, Literal, Self
 
 import aiohttp
 
@@ -144,17 +144,24 @@ class ForecaApiClient:
         self,
         location: str,
         *,
-        precipitation: bool = False,
+        precipitation: Literal["latest", "hourly"] | None = None,
         rounding: int | None = None,
     ) -> Observation | None:
         """Return the latest observation from a nearby station, if any.
 
-        With precipitation=True, the observation also carries the station's
-        latest precipitation accumulations (1h, 3h, 6h, 12h, 24h, as available).
+        precipitation="latest" adds the station's latest accumulations (1h, 3h,
+        6h, 12h, 24h, as available) to `precipitation`. "hourly" adds the past
+        day's one-hour accumulations, each with its precipitation type, to
+        `hourly_precipitation`.
         """
+        if precipitation not in (None, "latest", "hourly"):
+            raise ValueError(
+                f"precipitation must be 'latest' or 'hourly', not {precipitation!r}"
+            )
+        prec = {"latest": 1, "hourly": 2}.get(precipitation) if precipitation else None
         data = await self._get(
             f"/api/v1/observation/latest/{_validate_location(location)}",
-            params=_query(prec=1 if precipitation else None, rounding=rounding),
+            params=_query(prec=prec, rounding=rounding),
         )
         # The API orders stations by distance, so the first is the closest.
         observations = data.get("observations") or []

@@ -48,7 +48,7 @@ application; the client then leaves closing it to you.
 |---|---|
 | `location_info(location)` | `/api/v1/location/{location}` |
 | `current(location)` | `/api/v1/current/{location}` |
-| `observation_latest(location, precipitation=False)` | `/api/v1/observation/latest/{location}` |
+| `observation_latest(location, precipitation=None)` | `/api/v1/observation/latest/{location}` |
 | `forecast_minutely(location)` | `/api/v1/forecast/minutely/{location}` |
 | `forecast_15minutely(location, periods, dataset)` | `/api/v1/forecast/15minutely/{location}` |
 | `forecast_hourly(location, periods, dataset)` | `/api/v1/forecast/hourly/{location}` |
@@ -59,8 +59,9 @@ application; the client then leaves closing it to you.
 `location` is `"longitude,latitude"` (longitude first) or a Foreca location id.
 The API rounds most values to whole numbers; pass `rounding=0` to `current`,
 `observation_latest` and the forecast calls for decimals. With
-`precipitation=True`, `observation_latest` also returns the station's latest
-precipitation accumulations. With `dataset="full"` and `ensemble=True`,
+`precipitation="latest"`, `observation_latest` also returns the station's latest
+precipitation accumulations; with `precipitation="hourly"`, the past day's
+one-hour accumulations, each with its precipitation type. With `dataset="full"` and `ensemble=True`,
 `forecast_daily` also returns the ensemble percentiles of each day's maximum and minimum temperature and
 precipitation accumulation.
 `Symbol.parse("d421")` decodes weather symbol codes; see the

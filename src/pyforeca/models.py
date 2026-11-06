@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field, fields
+from datetime import datetime
 from typing import Any, Self
 
 _CAMEL_RE = re.compile(r"(?<!^)(?=[A-Z0-9])")
@@ -77,6 +78,19 @@ class ObservedPrecipitation(_ApiModel):
 
 
 @dataclass(slots=True)
+class ObservedHourlyPrecipitation(_ApiModel):
+    """Precipitation a station measured in the hour ending at `endtime`.
+
+    `prectype` is rain, sleet, snow, hail, icing or undefined. The API may
+    report a type other than undefined even when `accum` is zero.
+    """
+
+    endtime: str | None = None
+    accum: float | None = None
+    prectype: str | None = None
+
+
+@dataclass(slots=True)
 class Observation(_ApiModel):
     time: str | None = None
     station: str | None = None
@@ -96,6 +110,9 @@ class Observation(_ApiModel):
     wind_gust: float | None = None
     snow_depth: float | None = None
     precipitation: list[ObservedPrecipitation] = field(default_factory=list)
+    hourly_precipitation: list[ObservedHourlyPrecipitation] = field(
+        default_factory=list
+    )
 
     @classmethod
     def from_api(cls, data: dict[str, Any]) -> Self:
@@ -104,7 +121,21 @@ class Observation(_ApiModel):
             ObservedPrecipitation.from_api(item)
             for item in data.get("precipitation") or []
         ]
+        kwargs["hourly_precipitation"] = [
+            ObservedHourlyPrecipitation.from_api(item)
+            for item in data.get("precip1h") or []
+        ]
         return cls(**kwargs)
+
+    @property
+    def latest_hourly_precipitation(self) -> ObservedHourlyPrecipitation | None:
+        """Return the most recent hour of `hourly_precipitation`, if any."""
+        timed = [
+            (datetime.fromisoformat(item.endtime), item)
+            for item in self.hourly_precipitation
+            if item.endtime
+        ]
+        return max(timed, key=lambda pair: pair[0])[1] if timed else None
 
 
 @dataclass(slots=True)

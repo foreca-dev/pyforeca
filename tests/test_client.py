@@ -14,6 +14,7 @@ from pyforeca import (
     ForecaProductUnavailableError,
     ForecaRateLimitError,
     Observation,
+    ObservedHourlyPrecipitation,
     ObservedPrecipitation,
     Symbol,
     format_location,
@@ -212,6 +213,10 @@ async def server() -> AsyncIterator[TestServer]:
     app.router.add_get(
         "/prec/api/v1/observation/latest/{loc}",
         _json_handler(_fixture("observation_latest_prec.json")),
+    )
+    app.router.add_get(
+        "/prec2/api/v1/observation/latest/{loc}",
+        _json_handler(_fixture("observation_latest_prec2.json")),
     )
     app.router.add_get(
         "/prec-r0/api/v1/observation/latest/{loc}",
@@ -561,7 +566,7 @@ async def test_forecast_15minutely_defaults(server: TestServer) -> None:
 async def test_observation_latest_with_precipitation(server: TestServer) -> None:
     """Test the station's latest precipitation accumulations (prec=1)."""
     async with _client(server, "/prec") as client:
-        obs = await client.observation_latest("24.94,60.17", precipitation=True)
+        obs = await client.observation_latest("24.94,60.17", precipitation="latest")
     assert seen_requests[0].query["prec"] == "1"
     assert obs is not None
     assert obs.station == "Helsinki Kaisaniemi"
@@ -574,13 +579,61 @@ async def test_observation_latest_rounding(server: TestServer) -> None:
     """Test unrounded observation values and several accumulation periods."""
     async with _client(server, "/prec-r0") as client:
         obs = await client.observation_latest(
-            "24.94,60.17", precipitation=True, rounding=0
+            "24.94,60.17", precipitation="latest", rounding=0
         )
     assert seen_requests[0].query["rounding"] == "0"
     assert obs is not None
     assert obs.temperature == 2.4
     assert obs.wind_speed == 3.5
     assert [item.period for item in obs.precipitation] == ["1h", "24h"]
+
+
+async def test_observation_latest_hourly_precipitation(server: TestServer) -> None:
+    """Test the past day's one-hour accumulations with their type (prec=2)."""
+    async with _client(server, "/prec2") as client:
+        obs = await client.observation_latest("18.96,69.65", precipitation="hourly")
+    assert seen_requests[0].query["prec"] == "2"
+    assert obs is not None
+    assert obs.station == "Tromso"
+    assert obs.precipitation == []
+    # The station skipped the hour ending 06:00, so the day has 23 hours.
+    assert len(obs.hourly_precipitation) == 23
+    assert {item.prectype for item in obs.hourly_precipitation} == {
+        "rain",
+        "sleet",
+        "undefined",
+    }
+    assert obs.latest_hourly_precipitation == ObservedHourlyPrecipitation(
+        endtime="2026-11-06T13:00:00+01:00", accum=0.3, prectype="rain"
+    )
+
+
+def test_observation_station_without_hourly_precipitation() -> None:
+    """Test a station with an empty hourly series has no latest hour."""
+    stations = _fixture("observation_latest_prec2.json")["observations"]
+    langnes = Observation.from_api(stations[2])
+    assert langnes.station == "Tromso / Langnes"
+    assert langnes.hourly_precipitation == []
+    assert langnes.latest_hourly_precipitation is None
+
+
+def test_latest_hourly_precipitation_does_not_rely_on_order() -> None:
+    """Test the latest hour is found by its end time, not its position."""
+    stations = _fixture("observation_latest_prec2.json")["observations"]
+    data = dict(stations[0], precip1h=list(reversed(stations[0]["precip1h"])))
+    latest = Observation.from_api(data).latest_hourly_precipitation
+    assert latest is not None
+    assert latest.endtime == "2026-11-06T13:00:00+01:00"
+
+
+async def test_observation_latest_rejects_unknown_precipitation(
+    server: TestServer,
+) -> None:
+    """Test an unknown precipitation option fails before any request."""
+    async with _client(server) as client:
+        with pytest.raises(ValueError):
+            await client.observation_latest("24.94,60.17", precipitation="daily")  # type: ignore[arg-type]
+    assert seen_requests == []
 
 
 def test_observation_station_without_precipitation_values() -> None:
