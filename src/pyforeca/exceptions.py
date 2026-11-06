@@ -11,7 +11,23 @@ class ForecaAuthError(ForecaError):
 
 
 class ForecaRateLimitError(ForecaError):
-    """Request or daily rate limit exceeded."""
+    """Request or daily rate limit exceeded.
+
+    `error` is the API's error code, such as rate_limited or
+    daily_quota_exceeded, and `retry_after` the seconds in its Retry-After
+    header, when the response has them.
+    """
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        error: str | None = None,
+        retry_after: float | None = None,
+    ) -> None:
+        super().__init__(message)
+        self.error = error
+        self.retry_after = retry_after
 
 
 class ForecaProductUnavailableError(ForecaError):

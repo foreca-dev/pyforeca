@@ -180,6 +180,28 @@ def _json_handler(payload: dict[str, Any]) -> Any:
     return handler
 
 
+RATE_LIMITED_HEADERS = {
+    "Retry-After": "1",
+    "X-RateLimit-Limit": "10",
+    "X-RateLimit-Remaining": "0",
+    "X-RateLimit-Reset": "1793969952",
+}
+
+
+def _too_many_requests(
+    payload: dict[str, Any], headers: dict[str, str], successes_after: int | None = None
+) -> Any:
+    """Answer 429, or 200 with CURRENT_PAYLOAD from request `successes_after` on."""
+
+    async def handler(request: web.Request) -> web.Response:
+        seen_requests.append(request)
+        if successes_after is not None and len(seen_requests) > successes_after:
+            return web.json_response(CURRENT_PAYLOAD)
+        return web.json_response(payload, status=429, headers=headers)
+
+    return handler
+
+
 async def _error_handler(request: web.Request) -> web.Response:
     return web.Response(status=int(request.match_info["status"]))
 
@@ -242,6 +264,23 @@ async def server() -> AsyncIterator[TestServer]:
     app.router.add_get("/usage/month/{month}", _json_handler(USAGE_PAYLOAD))
     app.router.add_get("/nodaily/usage/month/{month}", _json_handler({"hits": 7}))
     app.router.add_get("/error/api/v1/current/{status},0", _error_handler)
+    rate_limited = _fixture("rate_limited.json")
+    app.router.add_get(
+        "/flaky/api/v1/current/{loc}",
+        _too_many_requests(rate_limited, RATE_LIMITED_HEADERS, successes_after=1),
+    )
+    app.router.add_get(
+        "/limited/api/v1/current/{loc}",
+        _too_many_requests(rate_limited, RATE_LIMITED_HEADERS),
+    )
+    app.router.add_get(
+        "/slow/api/v1/current/{loc}",
+        _too_many_requests(rate_limited, {**RATE_LIMITED_HEADERS, "Retry-After": "60"}),
+    )
+    app.router.add_get(
+        "/quota/api/v1/current/{loc}",
+        _too_many_requests({"error": "daily_quota_exceeded"}, {}),
+    )
     app.router.add_get(
         "/noplan/api/v1/air-quality/forecast/hourly/{loc}", _product_unavailable_handler
     )
@@ -323,6 +362,56 @@ async def test_error_statuses(
     async with _client(server, "/error") as client:
         with pytest.raises(exception):
             await client.current(f"{status},0")
+
+
+async def test_rate_limited_request_waits_and_retries(
+    server: TestServer, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Test a 429 rate_limited waits Retry-After once, then succeeds."""
+    waits: list[float] = []
+
+    async def record_wait(seconds: float) -> None:
+        waits.append(seconds)
+
+    monkeypatch.setattr("pyforeca.client.sleep", record_wait)
+    async with _client(server, "/flaky") as client:
+        current = await client.current("24.94,60.17")
+    assert current.temperature == 17.4
+    assert waits == [1.0]
+    assert len(seen_requests) == 2
+
+
+@pytest.mark.parametrize(
+    ("prefix", "requests", "waits", "error", "retry_after"),
+    [
+        pytest.param("/limited", 2, [1.0], "rate_limited", 1.0, id="still_limited"),
+        pytest.param("/slow", 1, [], "rate_limited", 60.0, id="wait_too_long"),
+        pytest.param("/quota", 1, [], "daily_quota_exceeded", None, id="daily_quota"),
+    ],
+)
+async def test_rate_limit_raises(
+    server: TestServer,
+    monkeypatch: pytest.MonkeyPatch,
+    prefix: str,
+    requests: int,
+    waits: list[float],
+    error: str,
+    retry_after: float | None,
+) -> None:
+    """Test which 429 responses are retried before ForecaRateLimitError."""
+    seen_waits: list[float] = []
+
+    async def record_wait(seconds: float) -> None:
+        seen_waits.append(seconds)
+
+    monkeypatch.setattr("pyforeca.client.sleep", record_wait)
+    async with _client(server, prefix) as client:
+        with pytest.raises(ForecaRateLimitError) as err:
+            await client.current("24.94,60.17")
+    assert err.value.error == error
+    assert err.value.retry_after == retry_after
+    assert len(seen_requests) == requests
+    assert seen_waits == waits
 
 
 async def test_product_not_on_plan(server: TestServer) -> None:

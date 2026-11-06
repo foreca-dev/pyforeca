@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import math
 import re
+from asyncio import sleep
 from typing import Any, Literal, Self
 
 import aiohttp
@@ -28,6 +29,7 @@ from .models import (
 
 BASE_URL = "https://weatherapi.foreca.net"
 REQUEST_TIMEOUT = aiohttp.ClientTimeout(total=30)
+MAX_RETRY_AFTER = 5.0
 
 # A location is "<lon>,<lat>" or a numeric Foreca location id. Anything else —
 # path separators, "..", query or fragment markers, percent escapes — would
@@ -76,6 +78,15 @@ async def _error_code(resp: aiohttp.ClientResponse) -> str | None:
     return body.get("error") if isinstance(body, dict) else None
 
 
+def _retry_after(resp: aiohttp.ClientResponse) -> float | None:
+    """Return the Retry-After header in seconds, if it holds a number."""
+    try:
+        seconds = float(resp.headers.get("Retry-After", ""))
+    except ValueError:
+        return None
+    return seconds if math.isfinite(seconds) and seconds >= 0 else None
+
+
 class ForecaApiClient:
     def __init__(
         self,
@@ -100,6 +111,25 @@ class ForecaApiClient:
             self._session = None
 
     async def _get(self, path: str, params: dict[str, Any] | None = None) -> Any:
+        """Request `path`, waiting out the per-second rate limit once.
+
+        On HTTP 429 rate_limited with a Retry-After of at most MAX_RETRY_AFTER
+        seconds, wait that long and send the request once more. Quota errors
+        and longer waits raise ForecaRateLimitError straight away.
+        """
+        try:
+            return await self._request(path, params)
+        except ForecaRateLimitError as err:
+            if (
+                err.error != "rate_limited"
+                or err.retry_after is None
+                or err.retry_after > MAX_RETRY_AFTER
+            ):
+                raise
+            await sleep(err.retry_after)
+        return await self._request(path, params)
+
+    async def _request(self, path: str, params: dict[str, Any] | None) -> Any:
         if self._session is None:
             self._session = aiohttp.ClientSession()
         try:
@@ -117,7 +147,11 @@ class ForecaApiClient:
                 if resp.status in (401, 403):
                     raise ForecaAuthError(f"API key rejected (HTTP {resp.status})")
                 if resp.status == 429:
-                    raise ForecaRateLimitError("Rate limit exceeded (HTTP 429)")
+                    raise ForecaRateLimitError(
+                        "Rate limit exceeded (HTTP 429)",
+                        error=await _error_code(resp),
+                        retry_after=_retry_after(resp),
+                    )
                 if resp.status >= 400:
                     raise ForecaError(f"HTTP {resp.status} for {path}")
                 return await resp.json()

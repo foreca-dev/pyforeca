@@ -70,6 +70,10 @@ precipitation accumulation.
 Errors: `ForecaAuthError` (key rejected), `ForecaProductUnavailableError` (the
 key is valid but its plan lacks the product), `ForecaRateLimitError` (HTTP 429),
 `ForecaConnectionError` (network/timeout), all subclasses of `ForecaError`.
+When the per-second limit answers 429 with a `Retry-After` of up to 5 seconds,
+the client waits that long and retries once before raising
+`ForecaRateLimitError`; its `error` and `retry_after` attributes carry the
+API's error code and wait time.
 
 ## Attribution
 
