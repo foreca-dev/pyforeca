@@ -225,6 +225,10 @@ async def server() -> AsyncIterator[TestServer]:
         _json_handler(_fixture("forecast_daily_full_rounding0.json")),
     )
     app.router.add_get(
+        "/ens/api/v1/forecast/daily/{loc}",
+        _json_handler(_fixture("forecast_daily_full_ensemble.json")),
+    )
+    app.router.add_get(
         "/api/v1/observation/latest/{loc}", _json_handler(OBSERVATION_PAYLOAD)
     )
     app.router.add_get(
@@ -607,3 +611,40 @@ async def test_rounding_sent_only_when_given(server: TestServer) -> None:
         await client.forecast_hourly("24.94,60.17", rounding=0)
     assert "rounding" not in seen_requests[0].query
     assert seen_requests[1].query["rounding"] == "0"
+
+
+async def test_forecast_daily_ensemble(server: TestServer) -> None:
+    """Test ensemble=True asks for the ensemble percentiles and parses them."""
+    async with _client(server, "/ens") as client:
+        days = await client.forecast_daily(
+            "24.94,60.17", periods=15, dataset="full", ensemble=True
+        )
+    assert seen_requests[-1].query["ensemble"] == "1"
+    assert len(days) == 14
+    assert days[0].max_temp_ensemble == {
+        "p000": 3.69,
+        "p025": 4.02,
+        "p050": 4.02,
+        "p075": 4.02,
+        "p100": 4.36,
+    }
+    assert days[0].min_temp_ensemble == {
+        "p000": -1.28,
+        "p025": -0.94,
+        "p050": -0.61,
+        "p075": -0.44,
+        "p100": 0.38,
+    }
+    assert days[-1].precip_accum_ensemble == {
+        "p010": 0,
+        "p025": 0.15,
+        "p050": 1.74,
+        "p075": 5.35,
+        "p090": 8.71,
+    }
+
+    seen_requests.clear()
+    async with _client(server) as client:
+        days = await client.forecast_daily("24.94,60.17")
+    assert "ensemble" not in seen_requests[0].query
+    assert days[0].max_temp_ensemble is None

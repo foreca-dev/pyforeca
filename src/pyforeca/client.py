@@ -226,9 +226,21 @@ class ForecaApiClient:
         dataset: str = "standard",
         *,
         rounding: int | None = None,
+        ensemble: bool = False,
     ) -> list[DailyForecast]:
+        """Return the daily forecast.
+
+        With dataset="full" and ensemble=True, each day also carries the ensemble
+        percentiles of the maximum and minimum temperature and the precipitation
+        accumulation. The API ignores ensemble=1 on the standard dataset.
+        """
         data = await self._get(
             f"/api/v1/forecast/daily/{_validate_location(location)}",
-            params=_query(periods=periods, dataset=dataset, rounding=rounding),
+            params=_query(
+                periods=periods,
+                dataset=dataset,
+                rounding=rounding,
+                ensemble=1 if ensemble else None,
+            ),
         )
         return [DailyForecast.from_api(item) for item in data["forecast"]]

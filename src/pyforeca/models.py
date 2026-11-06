@@ -191,6 +191,9 @@ class DailyForecast(_ApiModel):
     min_visibility: float | None = None
     max_dew_point: float | None = None
     min_dew_point: float | None = None
+    max_temp_ensemble: dict[str, float | None] | None = None
+    min_temp_ensemble: dict[str, float | None] | None = None
+    precip_accum_ensemble: dict[str, float | None] | None = None
 
 
 _AQ_FIELD_MAP = {

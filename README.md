@@ -52,7 +52,7 @@ application; the client then leaves closing it to you.
 | `forecast_minutely(location)` | `/api/v1/forecast/minutely/{location}` |
 | `forecast_15minutely(location, periods, dataset)` | `/api/v1/forecast/15minutely/{location}` |
 | `forecast_hourly(location, periods, dataset)` | `/api/v1/forecast/hourly/{location}` |
-| `forecast_daily(location, periods, dataset)` | `/api/v1/forecast/daily/{location}` |
+| `forecast_daily(location, periods, dataset, ensemble=False)` | `/api/v1/forecast/daily/{location}` |
 | `air_quality_hourly(location, periods)` | `/api/v1/air-quality/forecast/hourly/{location}` |
 | `air_quality_daily(location, periods)` | `/api/v1/air-quality/forecast/daily/{location}` |
 
@@ -60,7 +60,9 @@ application; the client then leaves closing it to you.
 The API rounds most values to whole numbers; pass `rounding=0` to `current`,
 `observation_latest` and the forecast calls for decimals. With
 `precipitation=True`, `observation_latest` also returns the station's latest
-precipitation accumulations.
+precipitation accumulations. With `dataset="full"` and `ensemble=True`,
+`forecast_daily` also returns the ensemble percentiles of each day's maximum and minimum temperature and
+precipitation accumulation.
 `Symbol.parse("d421")` decodes weather symbol codes; see the
 [symbol reference](https://developer.foreca.com/resources).
 
