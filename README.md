@@ -8,6 +8,9 @@ Async Python client for the [Foreca Weather API](https://developer.foreca.com) â
 current conditions, hourly and daily forecasts, air quality and location lookup,
 with typed models and `aiohttp` under the hood.
 
+A full walkthrough, including a pandas example, is in the
+[Python quickstart](https://developer.foreca.com/docs/quickstart/python#pyforeca).
+
 ## Getting an API key
 
 Create a free account at [developer.foreca.com](https://developer.foreca.com), pick a plan,
@@ -46,16 +49,19 @@ application; the client then leaves closing it to you.
 
 | Method | Endpoint |
 |---|---|
-| `location_info(location)` | `/api/v1/location/{location}` |
-| `current(location)` | `/api/v1/current/{location}` |
-| `observation_latest(location, precipitation=None)` | `/api/v1/observation/latest/{location}` |
-| `forecast_minutely(location)` | `/api/v1/forecast/minutely/{location}` |
-| `forecast_15minutely(location, periods, dataset)` | `/api/v1/forecast/15minutely/{location}` |
-| `forecast_hourly(location, periods, dataset)` | `/api/v1/forecast/hourly/{location}` |
-| `forecast_3hourly(location, periods, dataset)` | `/api/v1/forecast/3hourly/{location}` |
-| `forecast_daily(location, periods, dataset, ensemble=False)` | `/api/v1/forecast/daily/{location}` |
-| `air_quality_hourly(location, periods)` | `/api/v1/air-quality/forecast/hourly/{location}` |
-| `air_quality_daily(location, periods)` | `/api/v1/air-quality/forecast/daily/{location}` |
+| `location_info(location)` | [`/api/v1/location/{location}`](https://developer.foreca.com/docs/point-forecasts#location-info) |
+| `current(location)` | [`/api/v1/current/{location}`](https://developer.foreca.com/docs/point-forecasts#current) |
+| `observation_latest(location, precipitation=None)` | [`/api/v1/observation/latest/{location}`](https://developer.foreca.com/docs/point-forecasts#observations) |
+| `forecast_minutely(location)` | [`/api/v1/forecast/minutely/{location}`](https://developer.foreca.com/docs/point-forecasts#nowcast-short) |
+| `forecast_15minutely(location, periods, dataset)` | [`/api/v1/forecast/15minutely/{location}`](https://developer.foreca.com/docs/point-forecasts#nowcast-long) |
+| `forecast_hourly(location, periods, dataset)` | [`/api/v1/forecast/hourly/{location}`](https://developer.foreca.com/docs/point-forecasts#hourly) |
+| `forecast_3hourly(location, periods, dataset)` | [`/api/v1/forecast/3hourly/{location}`](https://developer.foreca.com/docs/point-forecasts#three-hourly) |
+| `forecast_daily(location, periods, dataset, ensemble=False)` | [`/api/v1/forecast/daily/{location}`](https://developer.foreca.com/docs/point-forecasts#daily) |
+| `air_quality_hourly(location, periods)` | [`/api/v1/air-quality/forecast/hourly/{location}`](https://developer.foreca.com/docs/air-quality#hourly) |
+| `air_quality_daily(location, periods)` | [`/api/v1/air-quality/forecast/daily/{location}`](https://developer.foreca.com/docs/air-quality#daily) |
+
+Each endpoint links to its parameters and response fields in the
+[API documentation](https://developer.foreca.com).
 
 `location` is `"longitude,latitude"` (longitude first) or a Foreca location id.
 The API rounds most values to whole numbers; pass `rounding=0` to `current`,
