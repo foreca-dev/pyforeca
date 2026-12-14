@@ -203,6 +203,30 @@ class ForecaApiClient:
         day's one-hour accumulations, each with its precipitation type, to
         `hourly_precipitation`.
         """
+        observations = await self.observations_latest(
+            location, precipitation=precipitation, rounding=rounding
+        )
+        return observations[0] if observations else None
+
+    async def observations_latest(
+        self,
+        location: str,
+        *,
+        stations: int | None = None,
+        precipitation: Literal["latest", "hourly"] | None = None,
+        rounding: int | None = None,
+    ) -> list[Observation]:
+        """Return the latest observations from nearby stations, closest first.
+
+        The API picks the stations: it prefers close ones with recent and
+        complete measurements, so a nearer station can be left out. `stations`
+        is how many to return; the API returns three by default and at most
+        six. `precipitation` works as in `observation_latest`.
+        """
+        if stations is not None and (
+            isinstance(stations, bool) or not isinstance(stations, int) or stations < 1
+        ):
+            raise ValueError(f"stations must be a positive integer, not {stations!r}")
         if precipitation not in (None, "latest", "hourly"):
             raise ValueError(
                 f"precipitation must be 'latest' or 'hourly', not {precipitation!r}"
@@ -210,11 +234,9 @@ class ForecaApiClient:
         prec = {"latest": 1, "hourly": 2}.get(precipitation) if precipitation else None
         data = await self._get(
             f"/api/v1/observation/latest/{_validate_location(location)}",
-            params=_query(prec=prec, rounding=rounding),
+            params=_query(stations=stations, prec=prec, rounding=rounding),
         )
-        # The API orders stations by distance, so the first is the closest.
-        observations = data.get("observations") or []
-        return Observation.from_api(observations[0]) if observations else None
+        return [Observation.from_api(item) for item in data.get("observations") or []]
 
     async def forecast_minutely(self, location: str) -> MinutelyForecastList:
         """Return one-minute precipitation rates for the next hour."""

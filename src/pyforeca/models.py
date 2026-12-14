@@ -8,6 +8,9 @@ from typing import Any, Self
 
 _CAMEL_RE = re.compile(r"(?<!^)(?=[A-Z0-9])")
 
+# An observation's distance reads "<whole km> km <compass point>", e.g. "4 km NW".
+_DISTANCE_RE = re.compile(r"\A(?P<km>\d+) km(?: (?P<direction>[NESW]{1,2}))?\Z")
+
 
 def _to_snake(name: str) -> str:
     return _CAMEL_RE.sub("_", name).lower().replace("_string", "_str")
@@ -141,6 +144,18 @@ class Observation(_ApiModel):
             for item in data.get("precip1h") or []
         ]
         return cls(**kwargs)
+
+    @property
+    def distance_km(self) -> int | None:
+        """Return how far the station is from the location, in whole kilometres."""
+        match = _DISTANCE_RE.match(self.distance or "")
+        return int(match["km"]) if match else None
+
+    @property
+    def direction(self) -> str | None:
+        """Return the compass point (N, NE, E, ...) the station lies in."""
+        match = _DISTANCE_RE.match(self.distance or "")
+        return match["direction"] if match else None
 
     @property
     def latest_hourly_precipitation(self) -> ObservedHourlyPrecipitation | None:

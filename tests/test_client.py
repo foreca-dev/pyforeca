@@ -266,6 +266,10 @@ async def server() -> AsyncIterator[TestServer]:
     app.router.add_get(
         "/empty/api/v1/observation/latest/{loc}", _json_handler({"observations": []})
     )
+    app.router.add_get(
+        "/stations/api/v1/observation/latest/{loc}",
+        _json_handler(_fixture("observation_latest_stations6.json")),
+    )
     app.router.add_get("/usage/month/{month}", _json_handler(USAGE_PAYLOAD))
     app.router.add_get("/nodaily/usage/month/{month}", _json_handler({"hits": 7}))
     app.router.add_get("/error/api/v1/current/{status},0", _error_handler)
@@ -604,6 +608,68 @@ async def test_observation_latest_none_available(server: TestServer) -> None:
     async with _client(server, "/empty") as client:
         obs = await client.observation_latest("24.94,60.17")
     assert obs is None
+
+
+async def test_observations_latest(server: TestServer) -> None:
+    """Test every station the API returns, closest first."""
+    async with _client(server, "/stations") as client:
+        observations = await client.observations_latest("24.9384,60.1699", stations=6)
+    assert seen_requests[0].query["stations"] == "6"
+    assert [(obs.station, obs.distance_km, obs.direction) for obs in observations] == [
+        ("Helsinki Kaisaniemi", 1, "N"),
+        ("Helsinki Kumpula", 4, "N"),
+        ("Helsinki Harmaja", 7, "S"),
+        ("Espoo Tapiola", 8, "W"),
+        ("Helsinki-Vantaa", 18, "N"),
+        ("Espoo Nuuksio", 24, "NW"),
+    ]
+    assert observations[2].temperature == -5
+
+
+async def test_observations_latest_defaults(server: TestServer) -> None:
+    """Test the API's own station count applies when none is asked for."""
+    async with _client(server) as client:
+        observations = await client.observations_latest("24.94,60.17")
+    assert "stations" not in seen_requests[0].query
+    assert [obs.station for obs in observations] == ["Helsinki Kaisaniemi"]
+
+
+async def test_observations_latest_none_available(server: TestServer) -> None:
+    """Test a location with no nearby station returns an empty list."""
+    async with _client(server, "/empty") as client:
+        assert await client.observations_latest("24.94,60.17") == []
+
+
+@pytest.mark.parametrize("stations", [0, -1, 2.0, "6", True])
+async def test_observations_latest_rejects_station_count(
+    server: TestServer, stations: Any
+) -> None:
+    """Test a station count the API would silently replace is rejected."""
+    async with _client(server) as client:
+        with pytest.raises(ValueError, match="stations must be a positive integer"):
+            await client.observations_latest("24.94,60.17", stations=stations)
+    assert not seen_requests
+
+
+@pytest.mark.parametrize(
+    ("distance", "km", "direction"),
+    [
+        ("2 km NE", 2, "NE"),
+        ("0 km W", 0, "W"),
+        ("124 km S", 124, "S"),
+        ("7 km", 7, None),
+        ("7", None, None),
+        ("", None, None),
+        (None, None, None),
+    ],
+)
+def test_observation_distance(
+    distance: str | None, km: int | None, direction: str | None
+) -> None:
+    """Test the distance text splits into kilometres and a compass point."""
+    obs = Observation(distance=distance)
+    assert obs.distance_km == km
+    assert obs.direction == direction
 
 
 USAGE_PAYLOAD = {

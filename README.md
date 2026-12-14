@@ -52,6 +52,7 @@ application; the client then leaves closing it to you.
 | `location_info(location)` | [`/api/v1/location/{location}`](https://developer.foreca.com/docs/point-forecasts#location-info) |
 | `current(location)` | [`/api/v1/current/{location}`](https://developer.foreca.com/docs/point-forecasts#current) |
 | `observation_latest(location, precipitation=None)` | [`/api/v1/observation/latest/{location}`](https://developer.foreca.com/docs/point-forecasts#observations) |
+| `observations_latest(location, stations=None, precipitation=None)` | [`/api/v1/observation/latest/{location}`](https://developer.foreca.com/docs/point-forecasts#observations) |
 | `forecast_minutely(location)` | [`/api/v1/forecast/minutely/{location}`](https://developer.foreca.com/docs/point-forecasts#nowcast-short) |
 | `forecast_15minutely(location, periods, dataset)` | [`/api/v1/forecast/15minutely/{location}`](https://developer.foreca.com/docs/point-forecasts#nowcast-long) |
 | `forecast_hourly(location, periods, dataset)` | [`/api/v1/forecast/hourly/{location}`](https://developer.foreca.com/docs/point-forecasts#hourly) |
@@ -68,7 +69,11 @@ The API rounds most values to whole numbers; pass `rounding=0` to `current`,
 `observation_latest` and the forecast calls for decimals. With
 `precipitation="latest"`, `observation_latest` also returns the station's latest
 precipitation accumulations; with `precipitation="hourly"`, the past day's
-one-hour accumulations, each with its precipitation type. With `dataset="full"` and `ensemble=True`,
+one-hour accumulations, each with its precipitation type.
+`observation_latest` returns the closest station the API picks;
+`observations_latest` returns all of them, closest first (three by default, up
+to six with `stations=6`). Each observation has the station's `distance_km` and
+`direction` from the location. With `dataset="full"` and `ensemble=True`,
 `forecast_daily` also returns the ensemble percentiles of each day's maximum and minimum temperature and
 precipitation accumulation.
 `forecast_minutely` returns a list whose `resolution` is 1 (minutes) where the
